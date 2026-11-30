@@ -221,6 +221,15 @@ param_values:
     default: 1.0
   - name: k_us
     default: 0.0
+  - name: brake_time_delay
+    description: Dead time of the brake input [s]; follows acc_time_delay when unset.
+    default: 0.1
+  - name: brake_time_constant
+    description: Time constant of the first-order brake dynamics [s]; follows acc_time_constant when unset.
+    default: 0.1
+  - name: debug_brake_scaling_factor
+    description: Scaling factor applied to the brake command; follows debug_acc_scaling_factor when unset.
+    default: 1.0
 
   - name: vehicle_model_type
     description: Vehicle dynamics model, e.g. IDEAL_STEER_VEL, DELAY_STEER_ACC_GEARED, ACTUATION_CMD, LEARNED_STEER_VEL.
