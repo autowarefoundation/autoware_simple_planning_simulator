@@ -288,8 +288,6 @@ void SimplePlanningSimulator::initialize_vehicle_model(const std::string & vehic
       steer_bias, debug_acc_scaling_factor, debug_steer_scaling_factor, k_us);
   } else if (vehicle_model_type_str == "DELAY_STEER_ACC_GEARED_WO_FALL_GUARD_SEPARATE_BRAKE") {
     vehicle_model_type_ = VehicleModelType::DELAY_STEER_ACC_GEARED_WO_FALL_GUARD_SEPARATE_BRAKE;
-    // the brake channel falls back to the accel channel, so the model reduces to
-    // DELAY_STEER_ACC_GEARED_WO_FALL_GUARD unless these are set
     const double brake_time_delay = declare_parameter("brake_time_delay", acc_time_delay);
     const double brake_time_constant = declare_parameter("brake_time_constant", acc_time_constant);
     const double debug_brake_scaling_factor =
