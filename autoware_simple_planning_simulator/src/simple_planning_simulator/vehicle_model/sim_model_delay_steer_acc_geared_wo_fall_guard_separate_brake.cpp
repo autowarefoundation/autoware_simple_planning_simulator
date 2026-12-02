@@ -63,9 +63,9 @@ double SimModelDelaySteerAccGearedWoFallGuardSeparateBrake::calc_accel_acc(
   const Eigen::VectorXd & state, const Eigen::VectorXd & input) const
 {
   using autoware_vehicle_msgs::msg::GearCommand;
-  // clipped like the single-pedal model does, so that a gain above one cannot carry the target
-  // past the limit; the pair is clipped again in `calcModel()` once the two are combined
-  const double accel_acc = std::max(std::min(state(IDX::ACCEL_ACCX), vx_rate_lim_), -vx_rate_lim_);
+  // clipped so that a gain above one cannot carry the target past the limit; the pair is clipped
+  // again in `calcModel()` once the two are combined
+  const double accel_acc = std::clamp(state(IDX::ACCEL_ACCX), -vx_rate_lim_, vx_rate_lim_);
   const auto gear = input(IDX_UD::UD_GEAR);
   if (gear == GearCommand::NEUTRAL || gear == GearCommand::NONE || gear == GearCommand::PARK) {
     return 0.0;
@@ -79,7 +79,7 @@ double SimModelDelaySteerAccGearedWoFallGuardSeparateBrake::calc_accel_acc(
 double SimModelDelaySteerAccGearedWoFallGuardSeparateBrake::calc_brake_acc(
   const Eigen::VectorXd & state) const
 {
-  return std::max(std::min(state(IDX::BRAKE_ACCX), vx_rate_lim_), -vx_rate_lim_);
+  return std::clamp(state(IDX::BRAKE_ACCX), -vx_rate_lim_, vx_rate_lim_);
 }
 
 bool SimModelDelaySteerAccGearedWoFallGuardSeparateBrake::can_hold_at_standstill(
@@ -146,7 +146,7 @@ void SimModelDelaySteerAccGearedWoFallGuardSeparateBrake::update(const double & 
   // not satisfied, but we can use Runge-Kutta method with code reconstruction.
 
   // take velocity limit explicitly
-  state_(IDX::VX) = std::max(-vx_lim_, std::min(state_(IDX::VX), vx_lim_));
+  state_(IDX::VX) = std::clamp(state_(IDX::VX), -vx_lim_, vx_lim_);
 
   // take the actuator sign limits explicitly: a forward Euler step with dt > tau overshoots
   state_(IDX::ACCEL_ACCX) = std::max(state_(IDX::ACCEL_ACCX), 0.0);
@@ -179,19 +179,19 @@ void SimModelDelaySteerAccGearedWoFallGuardSeparateBrake::initializeInputQueue(c
 Eigen::VectorXd SimModelDelaySteerAccGearedWoFallGuardSeparateBrake::calcModel(
   const Eigen::VectorXd & state, const Eigen::VectorXd & input)
 {
-  auto sat = [](double val, double u, double l) { return std::max(std::min(val, u), l); };
-
-  const double vel = sat(state(IDX::VX), vx_lim_, -vx_lim_);
-  const double accel_acc = sat(state(IDX::ACCEL_ACCX), vx_rate_lim_, -vx_rate_lim_);
-  const double brake_acc = sat(state(IDX::BRAKE_ACCX), vx_rate_lim_, -vx_rate_lim_);
+  const double vel = std::clamp(state(IDX::VX), -vx_lim_, vx_lim_);
+  const double accel_acc = std::clamp(state(IDX::ACCEL_ACCX), -vx_rate_lim_, vx_rate_lim_);
+  const double brake_acc = std::clamp(state(IDX::BRAKE_ACCX), -vx_rate_lim_, vx_rate_lim_);
   const double yaw = state(IDX::YAW);
   const double steer = state(IDX::STEER);
   const double accel_acc_des =
-    sat(input(IDX_UD::UD_ACCEL_ACCX_DES), vx_rate_lim_, -vx_rate_lim_) * debug_acc_scaling_factor_;
-  const double brake_acc_des = sat(input(IDX_UD::UD_BRAKE_ACCX_DES), vx_rate_lim_, -vx_rate_lim_) *
-                               debug_brake_scaling_factor_;
+    std::clamp(input(IDX_UD::UD_ACCEL_ACCX_DES), -vx_rate_lim_, vx_rate_lim_) *
+    debug_acc_scaling_factor_;
+  const double brake_acc_des =
+    std::clamp(input(IDX_UD::UD_BRAKE_ACCX_DES), -vx_rate_lim_, vx_rate_lim_) *
+    debug_brake_scaling_factor_;
   const double steer_des =
-    sat(input(IDX_UD::UD_STEER_DES), steer_lim_, -steer_lim_) * debug_steer_scaling_factor_;
+    std::clamp(input(IDX_UD::UD_STEER_DES), -steer_lim_, steer_lim_) * debug_steer_scaling_factor_;
   // NOTE: `steer_des` is calculated by control from measured values. getSteer() also gets the
   // measured value. The steer_rate used in the motion calculation is obtained from these
   // differences.
@@ -205,8 +205,8 @@ Eigen::VectorXd SimModelDelaySteerAccGearedWoFallGuardSeparateBrake::calcModel(
       return 0.0;
     }
   });
-  const double steer_rate =
-    sat(-steer_diff_with_dead_band / steer_time_constant_, steer_rate_lim_, -steer_rate_lim_);
+  const double steer_rate = std::clamp(
+    -steer_diff_with_dead_band / steer_time_constant_, -steer_rate_lim_, steer_rate_lim_);
 
   Eigen::VectorXd d_state = Eigen::VectorXd::Zero(dim_x_);
 
@@ -228,9 +228,9 @@ Eigen::VectorXd SimModelDelaySteerAccGearedWoFallGuardSeparateBrake::calcModel(
     // the direction of travel disagree while the vehicle rolls back, and the channels then push
     // the same way, so clipping them apart would let the pair reach twice the limit.
     if (vel > 0.0) {
-      return sat(accel_acc_body + brake_acc, vx_rate_lim_, -vx_rate_lim_) + slope_acc;
+      return std::clamp(accel_acc_body + brake_acc, -vx_rate_lim_, vx_rate_lim_) + slope_acc;
     } else if (vel < 0.0) {
-      return sat(accel_acc_body - brake_acc, vx_rate_lim_, -vx_rate_lim_) + slope_acc;
+      return std::clamp(accel_acc_body - brake_acc, -vx_rate_lim_, vx_rate_lim_) + slope_acc;
     } else if (can_hold_at_standstill(state, input)) {
       return 0.0;
     } else {
