@@ -43,6 +43,12 @@ constexpr double k_us = 0.0;
 constexpr double initial_vx = 5.0;
 constexpr double brake_cmd = -3.0;
 
+constexpr double late_brake_delay = 0.3;
+// 0.2 s is past the accel dead time but short of the brake one
+constexpr size_t short_run = 8;
+static_assert(short_run * dt > acc_delay && short_run * dt < late_brake_delay);
+constexpr size_t long_run = 20;
+
 SimModelDelaySteerAccGearedWoFallGuardSeparateBrake make_model(
   const double brake_delay, const double brake_time_constant,
   const double debug_brake_scaling_factor)
@@ -53,14 +59,21 @@ SimModelDelaySteerAccGearedWoFallGuardSeparateBrake make_model(
     debug_steer_scaling_factor, k_us, brake_delay, brake_time_constant, debug_brake_scaling_factor);
 }
 
-// Drive forward at `initial_vx`, hold the given pedal command, and return the velocity.
-double velocity_after(SimModelInterface & model, const double cmd, const size_t steps)
+// The reference brakes with the accel parameters, which is what every unset brake parameter falls
+// back to.
+SimModelDelaySteerAccGearedWoFallGuardSeparateBrake make_reference_model()
+{
+  return make_model(acc_delay, acc_time_constant, debug_acc_scaling_factor);
+}
+
+// Drive forward at `initial_vx`, hold the brake command, and return the velocity.
+double velocity_after_braking(SimModelInterface & model, const size_t steps)
 {
   Eigen::VectorXd state = Eigen::VectorXd::Zero(model.getDimX());
   state(3) = initial_vx;  // IDX::VX
   model.setState(state);
   Eigen::VectorXd input(4);
-  input << cmd, autoware_vehicle_msgs::msg::GearCommand::DRIVE, 0.0, 0.0;
+  input << brake_cmd, autoware_vehicle_msgs::msg::GearCommand::DRIVE, 0.0, 0.0;
   model.setInput(input);
   for (size_t i = 0; i < steps; ++i) {
     model.update(dt);
@@ -70,30 +83,43 @@ double velocity_after(SimModelInterface & model, const double cmd, const size_t 
 }  // namespace
 
 // The brake channel carries its own dead time, time constant and scaling factor. The accel
-// parameters are held at their defaults throughout, so each case varies one brake parameter.
-TEST(SimModelDelaySteerAccGearedWoFallGuardSeparateBrake, BrakeChannelHasItsOwnParameters)
+// parameters are held at their defaults throughout, so each test varies one brake parameter.
+
+TEST(SimModelDelaySteerAccGearedWoFallGuardSeparateBrake, BrakeCommandWaitsForBrakeTimeDelay)
 {
-  // the reference brakes with the accel parameters, which is what every unset one falls back to
-  auto reference = make_model(acc_delay, acc_time_constant, debug_acc_scaling_factor);
+  auto reference = make_reference_model();
+  auto late = make_model(late_brake_delay, acc_time_constant, debug_acc_scaling_factor);
 
-  // dead time: 0.2 s is past the accel dead time but short of the brake one, so the longer dead
-  // time holds the command back while the reference is already slowing down
-  constexpr size_t short_run = 8;
-  static_assert(short_run * dt > acc_delay && short_run * dt < 0.3);
-  auto late = make_model(0.3, acc_time_constant, debug_acc_scaling_factor);
-  EXPECT_LT(velocity_after(reference, brake_cmd, short_run), initial_vx);
-  EXPECT_DOUBLE_EQ(velocity_after(late, brake_cmd, short_run), initial_vx);
+  const double reference_vx = velocity_after_braking(reference, short_run);
+  const double late_vx = velocity_after_braking(late, short_run);
 
-  // time constant: a smaller one builds the deceleration up faster
-  constexpr size_t long_run = 20;
+  // the brake follows its own dead time, not the accel one
+  EXPECT_LT(reference_vx, initial_vx);
+  EXPECT_DOUBLE_EQ(late_vx, initial_vx);
+}
+
+TEST(
+  SimModelDelaySteerAccGearedWoFallGuardSeparateBrake,
+  LargerBrakeTimeConstantBuildsUpDecelerationMoreSlowly)
+{
+  auto reference = make_reference_model();
   auto sluggish = make_model(acc_delay, 0.5, debug_acc_scaling_factor);
-  EXPECT_GT(
-    velocity_after(sluggish, brake_cmd, long_run), velocity_after(reference, brake_cmd, long_run));
 
-  // scaling factor: a smaller one brakes less
+  const double reference_vx = velocity_after_braking(reference, long_run);
+  const double sluggish_vx = velocity_after_braking(sluggish, long_run);
+
+  EXPECT_GT(sluggish_vx, reference_vx);
+}
+
+TEST(SimModelDelaySteerAccGearedWoFallGuardSeparateBrake, SmallerBrakeScalingFactorBrakesLess)
+{
+  auto reference = make_reference_model();
   auto weak = make_model(acc_delay, acc_time_constant, 0.5);
-  EXPECT_GT(
-    velocity_after(weak, brake_cmd, long_run), velocity_after(reference, brake_cmd, long_run));
+
+  const double reference_vx = velocity_after_braking(reference, long_run);
+  const double weak_vx = velocity_after_braking(weak, long_run);
+
+  EXPECT_GT(weak_vx, reference_vx);
 }
 
 }  // namespace autoware::simulator::simple_planning_simulator
