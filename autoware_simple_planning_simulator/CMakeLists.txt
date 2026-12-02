@@ -20,6 +20,7 @@ ament_auto_add_library(${PROJECT_NAME} SHARED
   src/simple_planning_simulator/vehicle_model/sim_model_delay_steer_acc.cpp
   src/simple_planning_simulator/vehicle_model/sim_model_delay_steer_acc_geared.cpp
   src/simple_planning_simulator/vehicle_model/sim_model_delay_steer_acc_geared_wo_fall_guard.cpp
+  src/simple_planning_simulator/vehicle_model/sim_model_delay_steer_acc_geared_wo_fall_guard_separate_brake.cpp
   src/simple_planning_simulator/vehicle_model/sim_model_delay_steer_map_acc_geared.cpp
   src/simple_planning_simulator/vehicle_model/sim_model_actuation_cmd.cpp
   src/simple_planning_simulator/utils/csv_loader.cpp
@@ -47,6 +48,13 @@ if(BUILD_TESTING)
     test/test_sim_model_delay_steer_acc_geared_wo_fall_guard.cpp
   )
   target_link_libraries(test_sim_model_delay_steer_acc_geared_wo_fall_guard
+    ${PROJECT_NAME}
+  )
+
+  ament_add_ros_isolated_gtest(test_sim_model_delay_steer_acc_geared_wo_fall_guard_separate_brake
+    test/test_sim_model_delay_steer_acc_geared_wo_fall_guard_separate_brake.cpp
+  )
+  target_link_libraries(test_sim_model_delay_steer_acc_geared_wo_fall_guard_separate_brake
     ${PROJECT_NAME}
   )
 endif()

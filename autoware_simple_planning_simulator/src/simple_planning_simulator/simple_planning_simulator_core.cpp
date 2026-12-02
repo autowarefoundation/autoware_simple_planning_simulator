@@ -286,6 +286,17 @@ void SimplePlanningSimulator::initialize_vehicle_model(const std::string & vehic
       vel_lim, steer_lim, vel_rate_lim, steer_rate_lim, wheelbase, timer_sampling_time_ms_ / 1000.0,
       acc_time_delay, acc_time_constant, steer_time_delay, steer_time_constant, steer_dead_band,
       steer_bias, debug_acc_scaling_factor, debug_steer_scaling_factor, k_us);
+  } else if (vehicle_model_type_str == "DELAY_STEER_ACC_GEARED_WO_FALL_GUARD_SEPARATE_BRAKE") {
+    vehicle_model_type_ = VehicleModelType::DELAY_STEER_ACC_GEARED_WO_FALL_GUARD_SEPARATE_BRAKE;
+    const double brake_time_delay = declare_parameter("brake_time_delay", acc_time_delay);
+    const double brake_time_constant = declare_parameter("brake_time_constant", acc_time_constant);
+    const double debug_brake_scaling_factor =
+      declare_parameter("debug_brake_scaling_factor", debug_acc_scaling_factor);
+    vehicle_model_ptr_ = std::make_shared<SimModelDelaySteerAccGearedWoFallGuardSeparateBrake>(
+      vel_lim, steer_lim, vel_rate_lim, steer_rate_lim, wheelbase, timer_sampling_time_ms_ / 1000.0,
+      acc_time_delay, acc_time_constant, steer_time_delay, steer_time_constant, steer_dead_band,
+      steer_bias, debug_acc_scaling_factor, debug_steer_scaling_factor, k_us, brake_time_delay,
+      brake_time_constant, debug_brake_scaling_factor);
   } else if (vehicle_model_type_str == "DELAY_STEER_MAP_ACC_GEARED") {
     vehicle_model_type_ = VehicleModelType::DELAY_STEER_MAP_ACC_GEARED;
     const std::string acceleration_map_path =
@@ -632,7 +643,8 @@ void SimplePlanningSimulator::set_input(const Control & cmd, const double acc_by
     vehicle_model_type_ == VehicleModelType::DELAY_STEER_MAP_ACC_GEARED) {
     input << combined_acc, steer;
   } else if (  // NOLINT
-    vehicle_model_type_ == VehicleModelType::DELAY_STEER_ACC_GEARED_WO_FALL_GUARD) {
+    vehicle_model_type_ == VehicleModelType::DELAY_STEER_ACC_GEARED_WO_FALL_GUARD ||
+    vehicle_model_type_ == VehicleModelType::DELAY_STEER_ACC_GEARED_WO_FALL_GUARD_SEPARATE_BRAKE) {
     input << acc_by_cmd, gear, acc_by_slope, steer;
   }
   vehicle_model_ptr_->setInput(input);
@@ -735,6 +747,8 @@ void SimplePlanningSimulator::set_initial_state(const Pose & pose, const Twist &
   const double steer = 0.0;
   const double accx = 0.0;
   const double pedal_accx = 0.0;
+  const double accel_accx = 0.0;
+  const double brake_accx = 0.0;
 
   Eigen::VectorXd state(vehicle_model_ptr_->getDimX());
 
@@ -751,6 +765,9 @@ void SimplePlanningSimulator::set_initial_state(const Pose & pose, const Twist &
     state << x, y, yaw, yaw_rate, vx, vy, steer;
   } else if (vehicle_model_type_ == VehicleModelType::DELAY_STEER_ACC_GEARED_WO_FALL_GUARD) {
     state << x, y, yaw, vx, steer, accx, pedal_accx;
+  } else if (  // NOLINT
+    vehicle_model_type_ == VehicleModelType::DELAY_STEER_ACC_GEARED_WO_FALL_GUARD_SEPARATE_BRAKE) {
+    state << x, y, yaw, vx, steer, accx, accel_accx, brake_accx;
   } else if (  // NOLINT
     vehicle_model_type_ == VehicleModelType::DELAY_STEER_ACC ||
     vehicle_model_type_ == VehicleModelType::DELAY_STEER_ACC_GEARED ||
