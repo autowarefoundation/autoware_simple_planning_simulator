@@ -291,16 +291,8 @@ class TestSimplePlanningSimulator : public ::testing::TestWithParam<ParamType>
 {
 };
 
-TEST_P(TestSimplePlanningSimulator, TestIdealSteerVel)
+rclcpp::NodeOptions makeNodeOptions(const std::string & vehicle_model_type)
 {
-  rclcpp::init(0, nullptr);
-
-  const auto params = GetParam();
-  const auto common_params = get_common_params(params);
-  const auto command_type = common_params.first;
-  const auto vehicle_model_type = common_params.second;
-  std::cout << "\n\n vehicle model = " << vehicle_model_type << std::endl << std::endl;
-
   rclcpp::NodeOptions node_options;
   node_options.append_parameter_override("initialize_source", "INITIAL_POSE_TOPIC");
   node_options.append_parameter_override("vehicle_model_type", vehicle_model_type);
@@ -347,6 +339,20 @@ TEST_P(TestSimplePlanningSimulator, TestIdealSteerVel)
   node_options.append_parameter_override("mechanical_params.torque_delay_time", 0.001);
 
   declareVehicleInfoParams(node_options);
+  return node_options;
+}
+
+TEST_P(TestSimplePlanningSimulator, TestIdealSteerVel)
+{
+  rclcpp::init(0, nullptr);
+
+  const auto params = GetParam();
+  const auto common_params = get_common_params(params);
+  const auto command_type = common_params.first;
+  const auto vehicle_model_type = common_params.second;
+  std::cout << "\n\n vehicle model = " << vehicle_model_type << std::endl << std::endl;
+
+  const auto node_options = makeNodeOptions(vehicle_model_type);
   auto sim_node = std::make_shared<SimplePlanningSimulator>(node_options);
 
   const auto pub_sub_node = std::make_shared<PubSubNode>();
