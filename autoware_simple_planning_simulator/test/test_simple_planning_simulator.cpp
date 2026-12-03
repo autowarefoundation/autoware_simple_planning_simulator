@@ -19,13 +19,16 @@
 #include <tf2/utils.hpp>
 
 #include "autoware_vehicle_msgs/msg/actuation_command_stamped.hpp"
+#include "geometry_msgs/msg/accel_with_covariance_stamped.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
+#include <cmath>
 #include <iostream>
 #include <memory>
 #include <string>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 namespace autoware::simulator::simple_planning_simulator
 {
@@ -291,16 +294,8 @@ class TestSimplePlanningSimulator : public ::testing::TestWithParam<ParamType>
 {
 };
 
-TEST_P(TestSimplePlanningSimulator, TestIdealSteerVel)
+rclcpp::NodeOptions makeNodeOptions(const std::string & vehicle_model_type)
 {
-  rclcpp::init(0, nullptr);
-
-  const auto params = GetParam();
-  const auto common_params = get_common_params(params);
-  const auto command_type = common_params.first;
-  const auto vehicle_model_type = common_params.second;
-  std::cout << "\n\n vehicle model = " << vehicle_model_type << std::endl << std::endl;
-
   rclcpp::NodeOptions node_options;
   node_options.append_parameter_override("initialize_source", "INITIAL_POSE_TOPIC");
   node_options.append_parameter_override("vehicle_model_type", vehicle_model_type);
@@ -347,6 +342,20 @@ TEST_P(TestSimplePlanningSimulator, TestIdealSteerVel)
   node_options.append_parameter_override("mechanical_params.torque_delay_time", 0.001);
 
   declareVehicleInfoParams(node_options);
+  return node_options;
+}
+
+TEST_P(TestSimplePlanningSimulator, TestIdealSteerVel)
+{
+  rclcpp::init(0, nullptr);
+
+  const auto params = GetParam();
+  const auto common_params = get_common_params(params);
+  const auto command_type = common_params.first;
+  const auto vehicle_model_type = common_params.second;
+  std::cout << "\n\n vehicle model = " << vehicle_model_type << std::endl << std::endl;
+
+  const auto node_options = makeNodeOptions(vehicle_model_type);
   auto sim_node = std::make_shared<SimplePlanningSimulator>(node_options);
 
   const auto pub_sub_node = std::make_shared<PubSubNode>();
@@ -430,6 +439,46 @@ TEST_P(TestSimplePlanningSimulator, TestIdealSteerVel)
     Ackermann{-target_steer, 0.0f, -target_vel, target_acc, 0.0f},
     Actuation{-target_steer_actuation, target_accel_actuation, 0.0f});
   isOnBackwardRight(*(pub_sub_node->current_odom_), init_state);
+
+  rclcpp::shutdown();
+}
+
+// The first update after the initialization has no elapsed time. The acceleration must be finite
+// even in that case.
+TEST_P(TestSimplePlanningSimulator, AccelerationIsFiniteFromFirstUpdate)
+{
+  rclcpp::init(0, nullptr);
+
+  const auto vehicle_model_type = get_common_params(GetParam()).second;
+  const auto sim_node =
+    std::make_shared<SimplePlanningSimulator>(makeNodeOptions(vehicle_model_type));
+  const auto pub_sub_node = std::make_shared<PubSubNode>();
+
+  std::vector<double> accelerations;
+  const auto acceleration_sub =
+    pub_sub_node->create_subscription<geometry_msgs::msg::AccelWithCovarianceStamped>(
+      "output/acceleration", rclcpp::QoS{100},
+      [&](const geometry_msgs::msg::AccelWithCovarianceStamped::ConstSharedPtr msg) {
+        accelerations.push_back(msg->accel.accel.linear.x);
+      });
+
+  // Wait for the connection in order not to miss the first message.
+  for (int i = 0; i < 100 && acceleration_sub->get_publisher_count() == 0; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds{10LL});
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds{200LL});
+
+  resetInitialpose(sim_node, pub_sub_node);
+  for (int i = 0; i < 20; ++i) {
+    rclcpp::spin_some(sim_node);
+    rclcpp::spin_some(pub_sub_node);
+    std::this_thread::sleep_for(std::chrono::milliseconds{10LL});
+  }
+
+  ASSERT_FALSE(accelerations.empty());
+  for (size_t i = 0; i < accelerations.size(); ++i) {
+    EXPECT_TRUE(std::isfinite(accelerations.at(i))) << "message index: " << i;
+  }
 
   rclcpp::shutdown();
 }
