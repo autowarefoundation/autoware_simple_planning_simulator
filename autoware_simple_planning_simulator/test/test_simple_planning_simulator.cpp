@@ -19,13 +19,16 @@
 #include <tf2/utils.hpp>
 
 #include "autoware_vehicle_msgs/msg/actuation_command_stamped.hpp"
+#include "geometry_msgs/msg/accel_with_covariance_stamped.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
+#include <cmath>
 #include <iostream>
 #include <memory>
 #include <string>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 namespace autoware::simulator::simple_planning_simulator
 {
@@ -436,6 +439,46 @@ TEST_P(TestSimplePlanningSimulator, TestIdealSteerVel)
     Ackermann{-target_steer, 0.0f, -target_vel, target_acc, 0.0f},
     Actuation{-target_steer_actuation, target_accel_actuation, 0.0f});
   isOnBackwardRight(*(pub_sub_node->current_odom_), init_state);
+
+  rclcpp::shutdown();
+}
+
+// The first update after the initialization has no elapsed time. The acceleration must be finite
+// even in that case.
+TEST_P(TestSimplePlanningSimulator, AccelerationIsFiniteFromFirstUpdate)
+{
+  rclcpp::init(0, nullptr);
+
+  const auto vehicle_model_type = get_common_params(GetParam()).second;
+  const auto sim_node =
+    std::make_shared<SimplePlanningSimulator>(makeNodeOptions(vehicle_model_type));
+  const auto pub_sub_node = std::make_shared<PubSubNode>();
+
+  std::vector<double> accelerations;
+  const auto acceleration_sub =
+    pub_sub_node->create_subscription<geometry_msgs::msg::AccelWithCovarianceStamped>(
+      "output/acceleration", rclcpp::QoS{100},
+      [&](const geometry_msgs::msg::AccelWithCovarianceStamped::ConstSharedPtr msg) {
+        accelerations.push_back(msg->accel.accel.linear.x);
+      });
+
+  // Wait for the connection in order not to miss the first message.
+  for (int i = 0; i < 100 && acceleration_sub->get_publisher_count() == 0; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds{10LL});
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds{200LL});
+
+  resetInitialpose(sim_node, pub_sub_node);
+  for (int i = 0; i < 20; ++i) {
+    rclcpp::spin_some(sim_node);
+    rclcpp::spin_some(pub_sub_node);
+    std::this_thread::sleep_for(std::chrono::milliseconds{10LL});
+  }
+
+  ASSERT_FALSE(accelerations.empty());
+  for (size_t i = 0; i < accelerations.size(); ++i) {
+    EXPECT_TRUE(std::isfinite(accelerations.at(i))) << "message index: " << i;
+  }
 
   rclcpp::shutdown();
 }
