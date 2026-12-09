@@ -488,7 +488,8 @@ void SimplePlanningSimulator::on_timer()
       set_input(current_manual_ackermann_cmd_, acc_by_slope);
     }
 
-    if (simulate_motion_) {
+    // Some models divide by dt, so skip the update when no time has elapsed (e.g. the first call).
+    if (simulate_motion_ && dt > 0.0) {
       vehicle_model_ptr_->update(dt);
     }
   }
