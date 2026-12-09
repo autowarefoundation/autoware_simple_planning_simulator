@@ -22,10 +22,12 @@
 #include "geometry_msgs/msg/accel_with_covariance_stamped.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
+#include <chrono>
 #include <cmath>
 #include <iostream>
 #include <memory>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -142,6 +144,18 @@ void resetInitialpose(rclcpp::Node::SharedPtr sim_node, std::shared_ptr<PubSubNo
   p.pose.pose.orientation.w = 1.0;  // yaw = 0
   for (int i = 0; i < 10; ++i) {
     pub_sub_node->pub_initialpose_->publish(p);
+    rclcpp::spin_some(sim_node);
+    rclcpp::spin_some(pub_sub_node);
+    std::this_thread::sleep_for(std::chrono::milliseconds{10LL});
+  }
+}
+
+void spinFor(
+  rclcpp::Node::SharedPtr sim_node, std::shared_ptr<PubSubNode> pub_sub_node,
+  const std::chrono::milliseconds duration)
+{
+  const auto deadline = std::chrono::steady_clock::now() + duration;
+  while (std::chrono::steady_clock::now() < deadline) {
     rclcpp::spin_some(sim_node);
     rclcpp::spin_some(pub_sub_node);
     std::this_thread::sleep_for(std::chrono::milliseconds{10LL});
@@ -443,42 +457,62 @@ TEST_P(TestSimplePlanningSimulator, TestIdealSteerVel)
   rclcpp::shutdown();
 }
 
-// The first update after the initialization has no elapsed time. The acceleration must be finite
-// even in that case.
-TEST_P(TestSimplePlanningSimulator, AccelerationIsFiniteFromFirstUpdate)
+// Records the longitudinal acceleration published by the simulator.
+class AccelerationRecorder
 {
-  rclcpp::init(0, nullptr);
+public:
+  using AccelWithCovarianceStamped = geometry_msgs::msg::AccelWithCovarianceStamped;
 
+  explicit AccelerationRecorder(const std::shared_ptr<PubSubNode> & node)
+  : sub_{node->create_subscription<AccelWithCovarianceStamped>(
+      "output/acceleration", rclcpp::QoS{100},
+      [this](const AccelWithCovarianceStamped::ConstSharedPtr msg) {
+        accelerations_.push_back(msg->accel.accel.linear.x);
+      })}
+  {
+  }
+
+  AccelerationRecorder(const AccelerationRecorder &) = delete;
+  AccelerationRecorder & operator=(const AccelerationRecorder &) = delete;
+
+  // Wait for the connection in order not to miss the first message.
+  void waitForPublisher() const
+  {
+    for (int i = 0; i < 100 && sub_->get_publisher_count() == 0; ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds{10LL});
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds{200LL});
+  }
+
+  const std::vector<double> & accelerations() const { return accelerations_; }
+
+private:
+  std::vector<double> accelerations_;
+  rclcpp::Subscription<AccelWithCovarianceStamped>::SharedPtr sub_;
+};
+
+// DeltaTime returns dt = 0 on the first timer tick after the initial pose is set. The simulator
+// publishes nothing before the initialization, so the first acceleration message is the one
+// with dt = 0.
+TEST_P(TestSimplePlanningSimulator, PublishesFiniteAccelerationWhenNoTimeHasElapsed)
+{
+  // Arrange
+  rclcpp::init(0, nullptr);
   const auto vehicle_model_type = get_common_params(GetParam()).second;
   const auto sim_node =
     std::make_shared<SimplePlanningSimulator>(makeNodeOptions(vehicle_model_type));
   const auto pub_sub_node = std::make_shared<PubSubNode>();
+  const AccelerationRecorder recorder{pub_sub_node};
+  recorder.waitForPublisher();
 
-  std::vector<double> accelerations;
-  const auto acceleration_sub =
-    pub_sub_node->create_subscription<geometry_msgs::msg::AccelWithCovarianceStamped>(
-      "output/acceleration", rclcpp::QoS{100},
-      [&](const geometry_msgs::msg::AccelWithCovarianceStamped::ConstSharedPtr msg) {
-        accelerations.push_back(msg->accel.accel.linear.x);
-      });
-
-  // Wait for the connection in order not to miss the first message.
-  for (int i = 0; i < 100 && acceleration_sub->get_publisher_count() == 0; ++i) {
-    std::this_thread::sleep_for(std::chrono::milliseconds{10LL});
-  }
-  std::this_thread::sleep_for(std::chrono::milliseconds{200LL});
-
+  // Act: the first on_timer after the initialization runs with dt = 0.
   resetInitialpose(sim_node, pub_sub_node);
-  for (int i = 0; i < 20; ++i) {
-    rclcpp::spin_some(sim_node);
-    rclcpp::spin_some(pub_sub_node);
-    std::this_thread::sleep_for(std::chrono::milliseconds{10LL});
-  }
+  spinFor(sim_node, pub_sub_node, std::chrono::milliseconds{200LL});
 
-  ASSERT_FALSE(accelerations.empty());
-  for (size_t i = 0; i < accelerations.size(); ++i) {
-    EXPECT_TRUE(std::isfinite(accelerations.at(i))) << "message index: " << i;
-  }
+  // Assert
+  ASSERT_FALSE(recorder.accelerations().empty());
+  EXPECT_TRUE(std::isfinite(recorder.accelerations().front()))
+    << "acceleration of the first message (dt = 0): " << recorder.accelerations().front();
 
   rclcpp::shutdown();
 }
