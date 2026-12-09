@@ -9,20 +9,6 @@ find_package(autoware_point_types REQUIRED)
 # See ndt_omp package for documentation on why PCL is special
 find_package(PCL REQUIRED COMPONENTS common filters)
 
-set(${PROJECT_NAME}_DEPENDENCIES
-  autoware_object_recognition_utils
-  autoware_perception_msgs
-  autoware_point_types
-  autoware_simulation_msgs
-  pcl_conversions
-  rclcpp
-  sensor_msgs
-  std_msgs
-  tf2
-  tf2_geometry_msgs
-  tf2_ros
-)
-
 ament_auto_add_library(signed_distance_function SHARED
   src/signed_distance_function.cpp
 )
@@ -48,14 +34,12 @@ target_link_libraries(${PROJECT_NAME}_node
   ${PROJECT_NAME}_core
 )
 
-ament_target_dependencies(${PROJECT_NAME}_node ${${PROJECT_NAME}_DEPENDENCIES})
-
 target_include_directories(${PROJECT_NAME}_node
   PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>)
 
-# PCL dependencies - `ament_target_dependencies` doesn't respect the
+# PCL dependencies - `ament_auto_add_executable` doesn't respect the
 # components/modules selected above and only links in `common` ,so we need
 # to do this manually.
 target_compile_definitions(${PROJECT_NAME}_node PRIVATE ${PCL_DEFINITIONS})
@@ -63,7 +47,7 @@ target_include_directories(${PROJECT_NAME}_node PRIVATE ${PCL_INCLUDE_DIRS})
 # Unfortunately, this one can't be PRIVATE because only the plain or only the
 # keyword (PRIVATE) signature of target_link_libraries can be used for one
 # target, not both. The plain signature is already used inside
-# `ament_target_dependencies` and possibly rosidl_target_interfaces.
+# `ament_auto_add_executable` and possibly rosidl_target_interfaces.
 target_link_libraries(${PROJECT_NAME}_node ${PCL_LIBRARIES})
 target_link_directories(${PROJECT_NAME}_node PRIVATE ${PCL_LIBRARY_DIRS})
 
