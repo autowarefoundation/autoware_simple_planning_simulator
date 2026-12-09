@@ -20,4 +20,5 @@ install(
   DESTINATION include/${PROJECT_NAME}
 )
 
-ament_auto_package()
+ament_export_dependencies(pybind11)
+autoware_ament_auto_package(EXPORT_LIBRARY_TARGETS)
