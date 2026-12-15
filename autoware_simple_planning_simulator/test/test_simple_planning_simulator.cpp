@@ -12,10 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include "ament_index_cpp/get_package_share_directory.hpp"
 #include "autoware/simple_planning_simulator/simple_planning_simulator_core.hpp"
 #include "gtest/gtest.h"
 
+#include <autoware_utils_system/get_package_share_path.hpp>
+#include <rclcpp/executors/single_threaded_executor.hpp>
 #include <tf2/utils.hpp>
 
 #include "autoware_vehicle_msgs/msg/actuation_command_stamped.hpp"
@@ -140,10 +141,11 @@ void resetInitialpose(rclcpp::Node::SharedPtr sim_node, std::shared_ptr<PubSubNo
   p.header.frame_id = "odom";
   p.header.stamp = sim_node->now();
   p.pose.pose.orientation.w = 1.0;  // yaw = 0
+  rclcpp::executors::SingleThreadedExecutor executor;
   for (int i = 0; i < 10; ++i) {
     pub_sub_node->pub_initialpose_->publish(p);
-    rclcpp::spin_some(sim_node);
-    rclcpp::spin_some(pub_sub_node);
+    executor.spin_node_some(sim_node);
+    executor.spin_node_some(pub_sub_node);
     std::this_thread::sleep_for(std::chrono::milliseconds{10LL});
   }
 }
@@ -154,10 +156,11 @@ void sendGear(
   GearCommand cmd;
   cmd.stamp = sim_node->now();
   cmd.command = gear;
+  rclcpp::executors::SingleThreadedExecutor executor;
   for (int i = 0; i < 10; ++i) {
     pub_sub_node->pub_gear_cmd_->publish(cmd);
-    rclcpp::spin_some(sim_node);
-    rclcpp::spin_some(pub_sub_node);
+    executor.spin_node_some(sim_node);
+    executor.spin_node_some(pub_sub_node);
     std::this_thread::sleep_for(std::chrono::milliseconds{10LL});
   }
 }
@@ -173,11 +176,12 @@ void sendAckermannCommand(
   std::shared_ptr<PubSubNode> pub_sub_node)
 {
   auto cmd = cmd_orig;
+  rclcpp::executors::SingleThreadedExecutor executor;
   for (int i = 0; i < 150; ++i) {
     cmd.stamp = sim_node->now();
     pub_sub_node->pub_ackermann_command_->publish(cmd);
-    rclcpp::spin_some(sim_node);
-    rclcpp::spin_some(pub_sub_node);
+    executor.spin_node_some(sim_node);
+    executor.spin_node_some(pub_sub_node);
     std::this_thread::sleep_for(std::chrono::milliseconds{10LL});
   }
 }
@@ -187,11 +191,12 @@ void sendActuationCommand(
   std::shared_ptr<PubSubNode> pub_sub_node)
 {
   auto cmd = cmd_orig;
+  rclcpp::executors::SingleThreadedExecutor executor;
   for (int i = 0; i < 150; ++i) {
     cmd.header.stamp = sim_node->now();
     pub_sub_node->pub_actuation_command_->publish(cmd);
-    rclcpp::spin_some(sim_node);
-    rclcpp::spin_some(pub_sub_node);
+    executor.spin_node_some(sim_node);
+    executor.spin_node_some(pub_sub_node);
     std::this_thread::sleep_for(std::chrono::milliseconds{10LL});
   }
 }
@@ -308,7 +313,7 @@ rclcpp::NodeOptions makeNodeOptions(const std::string & vehicle_model_type)
   node_options.append_parameter_override("convert_accel_cmd", true);
   node_options.append_parameter_override("convert_brake_cmd", true);
   const auto share_dir =
-    ament_index_cpp::get_package_share_directory("autoware_simple_planning_simulator");
+    autoware_utils_system::get_package_share_path("autoware_simple_planning_simulator").string();
   const auto accel_map_path = share_dir + "/test/actuation_cmd_map/accel_map.csv";
   const auto brake_map_path = share_dir + "/test/actuation_cmd_map/brake_map.csv";
   const auto steer_map_path = share_dir + "/test/actuation_cmd_map/steer_map.csv";
@@ -469,9 +474,10 @@ TEST_P(TestSimplePlanningSimulator, AccelerationIsFiniteFromFirstUpdate)
   std::this_thread::sleep_for(std::chrono::milliseconds{200LL});
 
   resetInitialpose(sim_node, pub_sub_node);
+  rclcpp::executors::SingleThreadedExecutor executor;
   for (int i = 0; i < 20; ++i) {
-    rclcpp::spin_some(sim_node);
-    rclcpp::spin_some(pub_sub_node);
+    executor.spin_node_some(sim_node);
+    executor.spin_node_some(pub_sub_node);
     std::this_thread::sleep_for(std::chrono::milliseconds{10LL});
   }
 
